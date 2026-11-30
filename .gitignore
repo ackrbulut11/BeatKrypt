@@ -1,34 +1,51 @@
-# === BeatKrypt Projesi .gitignore İhtiyaçları ===
+# === BeatKrypt .gitignore ===
 
-data
-models
+# 1. Veri ve model dosyalari (sadece repo kokundeki klasorler; src/beatkrypt/data ve models KOD, ignore edilmez)
+/data/
+/models/
+*.zip
+*.rar
+*.7z
 
-# 2. Python ve Jupyter Notebook Geçici Dosyaları
+# 2. Python ve Jupyter gecici dosyalari
 __pycache__/
 *.py[cod]
 *$py.class
 .ipynb_checkpoints/
 .pytest_cache/
+*.egg-info/
+build/
+dist/
 
-# 3. Google Colab ve Sanal Ortam Çıktıları
+# 3. Sanal ortam ve gizli degerler
 .virtualenv/
 venv/
+.venv/
 ENV/
 env/
 .env
 
-# 4. İşletim Sistemi ve IDE Dosyaları
+# 4. Isletim sistemi ve IDE dosyalari
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
 
-# Sunum dosyaları
+# 5. Sunum dosyalari
 *.pptx
 *.ppt
 *.key
 *.odp
 .presentation-build/
-# Deney ciktilari (buyuk dosyalar)
+
+# 6. Deney ciktilari: tablolar/grafikler/config takip edilir; agirlik, islenmis dizi ve loglar edilmez
 results/**/*.pt
+results/**/*.pth
+results/**/*.ckpt
+results/**/*.onnx
 results/**/*.npy
+results/**/*.npz
+wandb/
+mlruns/
+runs/
+lightning_logs/
