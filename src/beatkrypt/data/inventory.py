@@ -159,6 +159,26 @@ def load_inventory(path: str | Path = "data/processed/inventory.csv", include_du
     return df
 
 
+def summarize(inv: pd.DataFrame) -> pd.DataFrame:
+    """Veri seti basina ozet tablo (is_duplicate kayitlari haric tutulur)."""
+    n_dup = inv.groupby("dataset")["is_duplicate"].sum()
+    inv = inv[~inv["is_duplicate"]]
+    per_subj = inv.groupby(["dataset", "uid"]).agg(
+        n_rec=("record_id", "count"), n_sess=("session", "nunique"), span=("days_since_first", "max")
+    )
+    summ = per_subj.groupby("dataset").agg(
+        subjects=("n_rec", "size"),
+        median_rec_per_subject=("n_rec", "median"),
+        subjects_with_2plus_sessions=("n_sess", lambda s: int((s >= 2).sum())),
+        max_span_days=("span", "max"),
+    )
+    summ.insert(0, "records", inv.groupby("dataset").size())
+    summ["duplicates_excluded"] = n_dup
+    summ["fs"] = inv.groupby("dataset")["fs"].first()
+    summ["duration_s"] = inv.groupby("dataset")["duration_s"].median()
+    return summ
+
+
 def build_inventory(data_dir: str | Path = "data") -> pd.DataFrame:
     data_dir = Path(data_dir)
     raw = data_dir / "raw"
