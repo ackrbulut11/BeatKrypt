@@ -151,6 +151,14 @@ def ptbxl(data_dir: Path) -> pd.DataFrame:
     return _finish(df)
 
 
+def load_inventory(path: str | Path = "data/processed/inventory.csv", include_duplicates: bool = False) -> pd.DataFrame:
+    """Envanteri okur. Karar geregi birebir kopya kayitlar (is_duplicate) varsayilan olarak dislanir."""
+    df = pd.read_csv(path, dtype={"subject_id": str})
+    if not include_duplicates:
+        df = df[~df["is_duplicate"]].reset_index(drop=True)
+    return df
+
+
 def build_inventory(data_dir: str | Path = "data") -> pd.DataFrame:
     data_dir = Path(data_dir)
     raw = data_dir / "raw"
