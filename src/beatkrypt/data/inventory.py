@@ -12,7 +12,8 @@ Cikti sutunlari:
     age, sex        : varsa
 
 Oturum tanimlari:
-    heartprint : klasor adi (S1, S2, S3L, S3R). 3L/3R anlami dogrulanmadi; tarihe bakin.
+    heartprint : klasor adi (S1, S2, S3L, S3R). 3L/3R anlami kaynaklardan dogrulanamadi ve
+                 takvim donemiyle eslesmiyor; oturum analizi icin session_date/days_since_first kullanin.
     ecgid      : kayit tarihi (ayni gun = ayni oturum)
     cybhi      : sadece uzun donem alt kumesi; kisinin tarih siralamasina gore S1, S2
     ptbxl      : kayit tarihi
