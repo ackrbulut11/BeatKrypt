@@ -12,8 +12,12 @@ Cikti sutunlari:
     age, sex        : varsa
 
 Oturum tanimlari:
-    heartprint : klasor adi (S1, S2, S3L, S3R). 3L/3R anlami kaynaklardan dogrulanamadi ve
-                 takvim donemiyle eslesmiyor; oturum analizi icin session_date/days_since_first kullanin.
+    heartprint : klasor adi (Islam et al., Data 2022, 7(10), 141'e gore):
+                 S1, S2 = dinlenme kosulu, kisa aralik (S2 ortalama ~47.5 gun sonra; S2'de bir kisim
+                 kisi kitap okurken de olculdu, klasorde ayrilmamis);
+                 S3R = OKUMA kosulu; S3L = ilk oturumdan UZUN ARALIKLI (1-10 yil) dinlenme kayitlari.
+                 Her dosya 7500 satir: ilk 3747 satir sinyal (250 Hz, 15 sn), kalani cihazin ekledigi
+                 bilgi (R-tepe konumlari ve sifirlar); sinyal olarak kullanilmaz.
     ecgid      : kayit tarihi (ayni gun = ayni oturum)
     cybhi      : sadece uzun donem alt kumesi; kisinin tarih siralamasina gore S1, S2
     ptbxl      : kayit tarihi
@@ -31,6 +35,9 @@ COLUMNS = [
     "days_since_first", "fs", "n_samples", "duration_s", "lead", "n_channels",
     "age", "sex", "is_duplicate", "path",
 ]
+
+
+HEARTPRINT_SIGNAL_SAMPLES = 3747  # makale: kayit basina tam 3747 ornek; sonrasi cihaz bilgisi
 
 
 def _count_lines(path: Path, skip_comment: bool = False) -> int:
@@ -78,7 +85,7 @@ def heartprint(root: Path) -> pd.DataFrame:
             rows.append(dict(
                 dataset="heartprint", subject_id=sid, record_id=f"{sid}/{f.stem}", session=sess,
                 session_date=_heartprint_date(f.name),
-                fs=250, n_samples=_count_lines(f), lead="single", n_channels=1,
+                fs=250, n_samples=HEARTPRINT_SIGNAL_SAMPLES, lead="single", n_channels=1,
                 age=meta["Age_at (S1)"].get(sid), sex=meta["Gender"].get(sid),
                 path=str(f.relative_to(root)),
             ))
