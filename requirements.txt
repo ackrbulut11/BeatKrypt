@@ -12,3 +12,6 @@ tqdm
 
 matplotlib
 seaborn
+
+openpyxl
+pyyaml
