@@ -15,3 +15,7 @@ seaborn
 
 openpyxl
 pyyaml
+
+# Notebook calistirma (jupyter kernel + nbconvert)
+ipykernel
+nbconvert
