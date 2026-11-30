@@ -22,3 +22,10 @@ env/
 Thumbs.db
 .vscode/
 .idea/
+
+# Sunum dosyaları
+*.pptx
+*.ppt
+*.key
+*.odp
+.presentation-build/
