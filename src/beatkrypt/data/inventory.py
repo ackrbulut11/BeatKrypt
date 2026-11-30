@@ -13,9 +13,11 @@ Cikti sutunlari:
 
 Oturum tanimlari:
     heartprint : klasor adi (Islam et al., Data 2022, 7(10), 141'e gore):
-                 S1, S2 = dinlenme kosulu, kisa aralik (S2 ortalama ~47.5 gun sonra; S2'de bir kisim
-                 kisi kitap okurken de olculdu, klasorde ayrilmamis);
-                 S3R = OKUMA kosulu; S3L = ilk oturumdan UZUN ARALIKLI (1-10 yil) dinlenme kayitlari.
+                 S1, S2 = dinlenme kosulu, kisa aralik (S2 ortalama ~47.5 gun sonra). Makale: S2'de bir
+                 kisim kisi ayrica "kitaptan okurken" olculdu (amac: konusma gibi aktivitelerin etkisi;
+                 sesli olup olmadigi belirtilmemis); bu kayitlar klasorde ayrilmamis.
+                 S3R = makaleye gore OKUMA kosulu; S3L = ilk oturumdan UZUN ARALIKLI (1-10 yil) kayitlar
+                 (kosul makalede acikca belirtilmemis).
                  Her dosya 7500 satir: ilk 3747 satir sinyal (250 Hz, 15 sn), kalani cihazin ekledigi
                  bilgi (R-tepe konumlari ve sifirlar); sinyal olarak kullanilmaz.
     ecgid      : kayit tarihi (ayni gun = ayni oturum)
