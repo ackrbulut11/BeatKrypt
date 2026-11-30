@@ -29,3 +29,6 @@ Thumbs.db
 *.key
 *.odp
 .presentation-build/
+# Deney ciktilari (buyuk dosyalar)
+results/**/*.pt
+results/**/*.npy
