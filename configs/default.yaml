@@ -1,0 +1,6 @@
+# Varsayilan deney ayarlari (taslak - veri setleri envanterlendikten sonra doldurulacak)
+data_root: data            # git disinda; data/raw/<dataset>, data/processed/
+target_fs: 100             # ablation: 100 vs 250
+window:
+  n_beats: 1               # ablation: 1 / 3 / 5
+seed: 42
