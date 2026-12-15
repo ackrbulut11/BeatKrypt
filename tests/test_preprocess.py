@@ -3,6 +3,7 @@
 Calistirma (repo kokunden):  python -m unittest discover -s tests -v
 """
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from beatkrypt.preprocess.ecg import (  # noqa: E402
     bandpass, detect_rpeaks, match_peaks, rescale_peaks, resample, segment_beats,
 )
+from beatkrypt.preprocess.pipeline import load_beats, process_record, save_beats  # noqa: E402
 from beatkrypt.preprocess.beats import (  # noqa: E402
     beat_quality_mask, extract_clean_beats, make_template, make_windows, normalize_beats, remove_baseline, rr_mask,
 )
@@ -229,6 +231,29 @@ class TestWindowsTemplate(unittest.TestCase):
     def test_empty_template_raises(self):
         with self.assertRaises(ValueError):
             make_template(np.empty((0, 4)))
+
+
+class TestPipeline(unittest.TestCase):
+    def test_process_record_shape_and_norm(self):
+        """250 Hz kayit -> 100 Hz vuruslar: 0.5 sn = 50 ornek, 'beat' normunda std=1."""
+        x, _ = synth_ecg(seconds=15)
+        beats, st = process_record(x, 250, 100, "beat")
+        self.assertEqual(beats.shape[1], 50)
+        self.assertGreater(len(beats), 10)
+        np.testing.assert_allclose(beats.std(axis=1), 1.0, atol=1e-6)
+        self.assertEqual(st["n_clean"], len(beats))
+
+    def test_cache_roundtrip(self):
+        """Yaz -> oku ayni vuruslari ve kimlik bilgisini geri vermeli (pickle'siz)."""
+        b = np.random.default_rng(0).normal(size=(6, 50))
+        meta = dict(record_id=["a"] * 3 + ["b"] * 3, uid=["u1"] * 6, session=["S1"] * 6)
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "c.npz"
+            save_beats(p, b, meta, 100, "beat")
+            z = load_beats(p)
+        np.testing.assert_allclose(z["beats"], b, atol=1e-6)  # float32 yuvarlamasi
+        self.assertEqual(list(z["record_id"]), meta["record_id"])
+        self.assertEqual(float(z["fs"]), 100)
 
 
 if __name__ == "__main__":
