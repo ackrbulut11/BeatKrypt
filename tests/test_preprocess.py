@@ -12,7 +12,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from beatkrypt.preprocess.ecg import (  # noqa: E402
-    bandpass, detect_rpeaks, match_peaks, rescale_peaks, resample, segment_beats,
+    bandpass, detect_rpeaks, fix_polarity, match_peaks, qrs_candidates, rescale_peaks, resample, segment_beats,
 )
 from beatkrypt.preprocess.pipeline import load_beats, process_record, save_beats  # noqa: E402
 from beatkrypt.preprocess.beats import (  # noqa: E402
@@ -77,6 +77,77 @@ class TestRpeaks(unittest.TestCase):
         B = segment_beats(x, truth, FS, pre=0.2, post=0.3)
         self.assertEqual(B.shape[1], int(0.2 * FS) + int(0.3 * FS))
         self.assertGreater(len(B), 10)
+
+
+def synth_biphasic(bpm=75, seconds=15, fs=FS, seed=0, noise=0.02, r_amp=1.0, s_amp=0.98):
+    """Cift fazli QRS: R (+r_amp) ve S (-s_amp) NEREDEYSE ESIT; T dalgasi pozitif.
+
+    Gercek veride ayni kisinin R/S orani oturumdan oturuma 1'in iki yanina dalgalanir; r_amp/s_amp
+    ile iki "oturum" taklit edilir. Eski genlik kurali burada oturumlar arasi farkli isaret secer.
+    """
+    rng = np.random.default_rng(seed)
+    t = np.arange(int(seconds * fs)) / fs
+    x = np.zeros_like(t)
+    for bt in np.arange(0.3, seconds - 0.3, 60 / bpm):
+        x += r_amp * np.exp(-0.5 * ((t - bt) / 0.012) ** 2)          # R
+        x -= s_amp * np.exp(-0.5 * ((t - bt - 0.04) / 0.012) ** 2)   # S
+        x += 0.30 * np.exp(-0.5 * ((t - bt - 0.26) / 0.05) ** 2)     # T
+    return x + rng.normal(0, noise, len(t))
+
+
+class TestPolarity(unittest.TestCase):
+    def test_same_person_two_sessions_same_polarity(self):
+        """Ayni kisi, iki oturum: biri R baskin, digeri S baskin. Sonuc AYNI sekle gelmeli.
+
+        Eski genlik kurali burada oturumlardan birini ters cevirir (sablon bas asagi); T dalgasi kurali cevirmez.
+        """
+        a = bandpass(synth_biphasic(r_amp=1.0, s_amp=0.70, seed=1), FS)  # R baskin
+        b = bandpass(synth_biphasic(r_amp=1.0, s_amp=1.10, seed=2), FS)  # S baskin
+        fa, _ = fix_polarity(a, FS)
+        fb, _ = fix_polarity(b, FS)
+        self.assertGreater(np.corrcoef(fa, fb)[0, 1], 0.9)       # ayni isaret -> yuksek korelasyon
+        la, _ = fix_polarity(a)                                   # karsilastirma: eski kural
+        lb, _ = fix_polarity(b)
+        self.assertLess(np.corrcoef(la, lb)[0, 1], 0.5)           # eski kural ikisini zit isaretli yapiyor
+
+    def test_flip_invariant(self):
+        """x ve -x ayni sonucu vermeli (elektrot isareti ters olsa da)."""
+        x = bandpass(synth_biphasic(), FS)
+        a, _ = fix_polarity(x, FS)
+        b, _ = fix_polarity(-x, FS)
+        np.testing.assert_allclose(a, b, atol=1e-9)
+
+    def test_rpeaks_same_for_flipped_biphasic(self):
+        """Ters isaretli cift fazli kayitta R-tepe konumlari ayni kalmali (S lobuna kaymamali)."""
+        x = synth_biphasic()
+        np.testing.assert_array_equal(detect_rpeaks(x, FS), detect_rpeaks(-x, FS))
+
+    def test_t_wave_positive_after_fix(self):
+        """Duzeltmeden sonra T dalgasi penceresi taban cizgisinin ustunde olmali."""
+        x = synth_biphasic()
+        y, _ = fix_polarity(bandpass(-x, FS), FS)  # ters verip duzelttir
+        q = qrs_candidates(y, FS)[2]
+        self.assertGreater(y[q + int(.12 * FS): q + int(.28 * FS)].mean(), y[q - int(.10 * FS): q - int(.05 * FS)].mean())
+
+    def test_clear_r_with_buried_t_keeps_r_positive(self):
+        """Uzun dar R, T dalgasi gurultuye gomulu (Heartprint 194 vakasi): T kurali tek basina yanlis
+        isaret secebilirdi; hibrit, R baskin oldugu icin genlik kuralini kullanip R'yi pozitif tutmali."""
+        t = np.arange(int(15 * FS)) / FS
+        x = np.zeros_like(t)
+        for bt in np.arange(0.3, 14.7, 0.8):
+            x += 5.0 * np.exp(-0.5 * ((t - bt) / 0.012) ** 2)    # net, uzun R
+            x -= 0.5 * np.exp(-0.5 * ((t - bt - 0.04) / 0.012) ** 2)
+        x += np.random.default_rng(3).normal(0, 0.8, len(t))     # T yok, gurultu buyuk
+        for sign in (1, -1):                                       # ters verilse de R pozitif cikmali
+            y, _ = fix_polarity(bandpass(sign * x, FS), FS)
+            self.assertGreater(np.percentile(y, 99.5), 2 * abs(np.percentile(y, 0.5)))
+
+    def test_legacy_rule_without_fs(self):
+        """fs verilmezse eski genlik kurali: baskin tepe pozitif olur (geriye uyumluluk)."""
+        x, _ = synth_ecg()
+        y, s = fix_polarity(-x)
+        self.assertEqual(s, -1)
+        self.assertGreater(np.percentile(y, 99.5), abs(np.percentile(y, 0.5)))
 
 
 class TestResample(unittest.TestCase):

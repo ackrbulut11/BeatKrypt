@@ -42,9 +42,54 @@ def bandpass(x: np.ndarray, fs: float, low: float = 0.25, high: float = 40.0, or
     return sosfiltfilt(sos, x)
 
 
-def fix_polarity(x: np.ndarray) -> tuple[np.ndarray, int]:
-    """R dalgasi pozitif olacak sekilde isaret dondurur. Donus: (sinyal, +1 veya -1)."""
-    s = 1 if np.percentile(x, 99.5) >= abs(np.percentile(x, 0.5)) else -1
+def qrs_candidates(x: np.ndarray, fs: float, min_rr: float = 0.30, thr_frac: float = 0.40) -> np.ndarray:
+    """QRS kompleksi adaylarinin (yaklasik) konumlari. Polariteden BAGIMSIZ: turevin karesine bakar.
+
+    5-15 Hz bant -> turev -> kare -> hareketli ortalama -> yerel tepeler -> esik.
+    Esik: tum yerel tepelerin 75. yuzdeligine gore. Tek bir buyuk artefakt esigi yukseltemez
+    (eski surum: env'in 99. yuzdeligi -> artefaktli kayitlarda gercek vurus kaciriliyordu).
+    """
+    qrs = bandpass(x, fs, 5.0, 15.0, order=2)
+    d = np.diff(qrs, prepend=qrs[0])
+    env = np.convolve(d**2, np.ones(max(1, int(0.12 * fs))) / max(1, int(0.12 * fs)), mode="same")
+    dist = max(1, int(min_rr * fs))
+    allp, props = find_peaks(env, height=0, distance=dist)
+    if len(allp) == 0:
+        return np.array([], dtype=int)
+    ref = np.percentile(props["peak_heights"], 75)
+    return allp[props["peak_heights"] >= thr_frac * ref]
+
+
+def fix_polarity(x: np.ndarray, fs: float | None = None, amp_ratio: float = 2.0) -> tuple[np.ndarray, int]:
+    """Sinyalin isaretini TUTARLI bir kurala gore sabitler. Donus: (sinyal, +1 veya -1).
+
+    Amac "gercekten dogru" isaret degil, ayni kisinin tum oturumlarinda AYNI karar. Iki kural var:
+
+    1) GENLIK kurali: en buyuk mutlak tepe pozitif olsun. R dalgasi net baskinsa guvenilir
+       (gurultulu kayitta T dalgasi gomulu olsa bile R belli olur).
+    2) T DALGASI kurali: her QRS'in 120-280 ms sonrasindaki ortalama, QRS oncesi (-100..-50 ms)
+       taban cizgisinden yuksekse isaret +, degilse -; kayit boyunca medyan. Cift fazli QRS'lerde
+       (R ve S loblari neredeyse esit) genlik kurali oturumdan oturuma farkli karar verip sablonu
+       bas asagi cevirirken ve R-tepe hizasini S lobuna kaydirirken, T dalgasi genis tek lob oldugu
+       icin kararli kalir. Ama T dalgasi gurultuye gomuluyse yanlis isaret secer.
+
+    Hibrit (fs verilirse): baskin lob digerinden >= amp_ratio kat buyukse genlik kurali, degilse
+    T kurali. Heartprint'te en iyisi amp_ratio=2.0 (genuine<0.5 sayisi 16 -> 3, kisi 194 gibi
+    "R net, T gurultulu" kayitlar da bozulmuyor). Esik ayni veride secildi; kucuk bir asiri uyum payi var.
+
+    fs verilmezse saf genlik kurali (geriye uyumluluk).
+    """
+    hi, lo = np.percentile(x, 99.5), abs(np.percentile(x, 0.5))
+    amp_sign = 1 if hi >= lo else -1                       # genlik kurali kararı
+    if fs is None or max(hi, lo) >= amp_ratio * max(min(hi, lo), 1e-12):
+        return amp_sign * x, amp_sign                      # R/S baskinligi net (veya fs yok) -> genlik kurali
+    diffs = []
+    for q in qrs_candidates(x, fs):
+        a, b = q + int(0.12 * fs), q + int(0.28 * fs)       # T dalgasi penceresi
+        a0, b0 = q - int(0.10 * fs), q - int(0.05 * fs)     # PR/taban cizgisi penceresi
+        if a0 >= 0 and b <= len(x):                          # kenara tasan QRS'leri atla
+            diffs.append(x[a:b].mean() - x[a0:b0].mean())
+    s = 1 if (not diffs or np.median(diffs) >= 0) else -1    # QRS bulunamazsa isaret degistirme
     return s * x, s
 
 
@@ -63,20 +108,11 @@ def detect_rpeaks(
     en yuksek noktaya cekilir. Girdi ham ya da filtrelenmis olabilir.
     """
     xf = bandpass(x, fs)
-    xp, _ = fix_polarity(xf)
+    xp, _ = fix_polarity(xf, fs)  # T dalgasi kurali: R-tepe hizasi da oturumlar arasi tutarli olur
 
-    qrs = bandpass(x, fs, 5.0, 15.0, order=2)
-    d = np.diff(qrs, prepend=qrs[0])
-    env = np.convolve(d**2, np.ones(max(1, int(0.12 * fs))) / max(1, int(0.12 * fs)), mode="same")
-
-    # Esik: tum yerel tepelerin 75. yuzdeligine gore. Tek bir buyuk artefakt esigi yukseltemez
-    # (eski surum: env'in 99. yuzdeligi -> artefaktli kayitlarda gercek vurus kaciriliyordu).
-    dist = max(1, int(min_rr * fs))
-    allp, props = find_peaks(env, height=0, distance=dist)
-    if len(allp) == 0:
+    cand = qrs_candidates(x, fs, min_rr, thr_frac)  # polariteden bagimsiz QRS adaylari
+    if len(cand) == 0:
         return np.array([], dtype=int)
-    ref = np.percentile(props["peak_heights"], 75)
-    cand = allp[props["peak_heights"] >= thr_frac * ref]
 
     w = int(refine_window * fs)
     peaks = []

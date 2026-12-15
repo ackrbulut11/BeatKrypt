@@ -154,7 +154,7 @@ def extract_clean_beats(
     Sira: filtre -> polarite -> RR'ye gore tepe ele -> kes -> sekil/genlige gore vurus ele.
     Istatistik sozlugu, kayit bazinda "kac vurus neden atildi"yi gormek icindir.
     """
-    xf, _ = fix_polarity(bandpass(x, fs))  # R dalgasi pozitif olsun, taban kaymasi gitsin
+    xf, _ = fix_polarity(bandpass(x, fs), fs)  # isaret tutarli sabitlensin (T dalgasi kurali), taban kaymasi gitsin
     keep_rr = rr_mask(peaks, rr_tol)
     good_peaks = np.asarray(peaks)[keep_rr]
     beats = segment_beats(xf, good_peaks, fs, pre, post)  # kenara tasanlar burada duser
