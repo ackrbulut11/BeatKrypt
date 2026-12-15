@@ -10,7 +10,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from beatkrypt.preprocess.ecg import bandpass, detect_rpeaks, match_peaks, segment_beats  # noqa: E402
+from beatkrypt.preprocess.ecg import (  # noqa: E402
+    bandpass, detect_rpeaks, match_peaks, rescale_peaks, resample, segment_beats,
+)
 
 FS = 250
 
@@ -70,6 +72,34 @@ class TestRpeaks(unittest.TestCase):
         B = segment_beats(x, truth, FS, pre=0.2, post=0.3)
         self.assertEqual(B.shape[1], int(0.2 * FS) + int(0.3 * FS))
         self.assertGreater(len(B), 10)
+
+
+class TestResample(unittest.TestCase):
+    def test_length_250_to_100(self):
+        x, _ = synth_ecg(seconds=15)
+        y = resample(x, 250, 100)
+        self.assertEqual(len(y), len(x) * 2 // 5)  # 3750 -> 1500 ornek
+
+    def test_same_rate_is_copy(self):
+        x, _ = synth_ecg()
+        y = resample(x, 250, 250)
+        np.testing.assert_array_equal(x, y)
+        self.assertIsNot(x, y)  # kopya: orijinal korunur
+
+    def test_no_aliasing(self):
+        """100 Hz'te Nyquist 50 Hz; 80 Hz'lik bir bilesen filtrelenip yok olmali (katlanmamali)."""
+        t = np.arange(0, 10, 1 / 250)
+        y = resample(np.sin(2 * np.pi * 80 * t), 250, 100)
+        self.assertLess(np.abs(y[20:-20]).max(), 0.05)
+
+    def test_rescaled_peaks_still_detected(self):
+        """250 Hz'te bulunan tepeler olceklenince 100 Hz sinyalin gercek tepelerine denk gelmeli."""
+        x, truth = synth_ecg()
+        det = detect_rpeaks(x, 250)
+        y = resample(x, 250, 100)
+        scaled = rescale_peaks(det, 250, 100, len(y))
+        tp, fp, fn = match_peaks(scaled, rescale_peaks(truth, 250, 100, len(y)), tol=2)
+        self.assertEqual((fp, fn), (0, 0))
 
 
 if __name__ == "__main__":

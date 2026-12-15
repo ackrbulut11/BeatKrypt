@@ -4,8 +4,34 @@ Tum fonksiyonlar `fs` (Hz) alir; Heartprint disi veri setleri de ayni kodu kulla
 """
 from __future__ import annotations
 
+from fractions import Fraction
+
 import numpy as np
-from scipy.signal import butter, find_peaks, sosfiltfilt
+from scipy.signal import butter, find_peaks, resample_poly, sosfiltfilt
+
+
+def resample(x: np.ndarray, fs: float, target_fs: float) -> np.ndarray:
+    """Sinyali `fs` Hz'den `target_fs` Hz'e cevirir (ornegin 250 -> 100 Hz).
+
+    Neden resample_poly: once anti-aliasing filtre uygular, sonra seyreltir.
+    Filtre olmadan ornek atlamak yuksek frekansli gurultuyu dusuk frekansa katlar (aliasing)
+    ve vurus sekli bozulur.
+    """
+    if fs == target_fs:
+        return x.copy()  # ayni hizsa dokunma (yine de kopya don: cagiran yerinde degistirmesin)
+    # 100/250 = 2/5 gibi en sade orani bul: resample_poly "x up kat arttir, down kat seyrelt" ister.
+    r = Fraction(target_fs / fs).limit_denominator(1000)
+    return resample_poly(x, r.numerator, r.denominator)
+
+
+def rescale_peaks(peaks: np.ndarray, fs: float, target_fs: float, n_new: int) -> np.ndarray:
+    """R-tepe indekslerini yeni orneklem hizina tasir (en yakin ornege yuvarlar).
+
+    Neden: tepeleri yuksek hizda (250 Hz) bulmak daha hassas; sonra indeksleri 100 Hz'e olcekleriz.
+    `n_new` yeni sinyalin uzunlugu; dizinin disina tasan tepeler atilir.
+    """
+    p = np.round(np.asarray(peaks) * (target_fs / fs)).astype(int)
+    return np.unique(p[(p >= 0) & (p < n_new)])  # unique: iki tepe ayni ornege dusebilir
 
 
 def bandpass(x: np.ndarray, fs: float, low: float = 0.25, high: float = 40.0, order: int = 4) -> np.ndarray:
