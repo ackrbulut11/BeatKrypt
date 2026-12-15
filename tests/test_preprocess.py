@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from beatkrypt.preprocess.ecg import (  # noqa: E402
     bandpass, detect_rpeaks, match_peaks, rescale_peaks, resample, segment_beats,
 )
+from beatkrypt.preprocess.beats import beat_quality_mask, extract_clean_beats, rr_mask  # noqa: E402
 
 FS = 250
 
@@ -100,6 +101,43 @@ class TestResample(unittest.TestCase):
         scaled = rescale_peaks(det, 250, 100, len(y))
         tp, fp, fn = match_peaks(scaled, rescale_peaks(truth, 250, 100, len(y)), tol=2)
         self.assertEqual((fp, fn), (0, 0))
+
+
+class TestBeatRejection(unittest.TestCase):
+    def test_clean_signal_keeps_nearly_all(self):
+        """Temiz sentetik kayitta neredeyse hicbir vurus atilmamali."""
+        x, truth = synth_ecg()
+        clean, st = extract_clean_beats(x, truth, FS)
+        self.assertGreaterEqual(len(clean), st["n_segmented"] - 1)
+
+    def test_artifact_beat_removed(self):
+        """Bir vurusun uzerine buyuk gurultu patlamasi bindirilirse o vurus atilmali."""
+        x, truth = synth_ecg(seconds=20)
+        bad = truth[5]
+        x = x.copy()
+        x[bad - 20: bad + 30] += np.random.default_rng(1).normal(0, 3.0, 50)  # R'yi gommek icin
+        clean, st = extract_clean_beats(x, truth, FS)
+        self.assertLess(st["n_clean"], st["n_segmented"])  # en az bir vurus elendi
+
+    def test_ectopic_peak_removed_by_rr(self):
+        """Erken gelen bir tepe (kisa RR) ve ardindaki uzun aralik: o tepe RR maskesinde duser."""
+        peaks = np.arange(100, 2000, 200)           # duzenli RR = 200 ornek
+        peaks = np.insert(peaks, 5, peaks[4] + 80)  # erken (ektopik) tepe: RR=80
+        keep = rr_mask(peaks)
+        self.assertFalse(keep[5])                    # ektopik tepe atilir
+        self.assertTrue(keep[1:4].all())             # uzaktaki normal tepeler kalir
+
+    def test_too_few_beats_returns_empty(self):
+        """3'ten az vurusla sablon cikmaz; sessizce kotu vurus gecirmek yerine hepsi atilir."""
+        keep, _ = beat_quality_mask(np.random.default_rng(0).normal(size=(2, 125)))
+        self.assertFalse(keep.any())
+
+    def test_flat_beats_do_not_crash(self):
+        """Duz (sabit) vurus: korelasyon paydasi 0 olur; hata vermeden elenmeli."""
+        beats = np.ones((6, 125))
+        keep, corr = beat_quality_mask(beats)
+        self.assertFalse(keep.any())
+        self.assertTrue(np.isfinite(corr).all())
 
 
 if __name__ == "__main__":

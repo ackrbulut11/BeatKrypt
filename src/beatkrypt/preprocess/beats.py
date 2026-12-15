@@ -1,0 +1,83 @@
+"""Vurus kesitleri uzerinde kalite kontrol: kotu vuruslari ayiklama.
+
+Neden: hareket artefakti, ektopik (erken/duzensiz) vurus ve yanlis tespit edilen tepeler kisinin
+kimligini tasimaz. Bunlari egitime/degerlendirmeye sokarsak model gurultuyu ogrenir ve EER artar.
+
+Uc olcut kullanilir (hepsi kayit icinde, "bu kaydin kendi tipik vurusuna gore" calisir):
+  1. RR araligi      : onceki/sonraki vurusla aralik medyandan cok saptiysa at   (rr_mask)
+  2. Sablon korelasyonu: vurus, kaydin medyan vurusuna sekil olarak benzemiyorsa at (beat_quality_mask)
+  3. Genlik          : tepe-tepe genligi diger vuruslardan cok farkliysa at       (beat_quality_mask)
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from beatkrypt.preprocess.ecg import bandpass, fix_polarity, segment_beats
+
+
+def rr_mask(peaks: np.ndarray, tol: float = 0.30) -> np.ndarray:
+    """Her R-tepesi icin bool: komsu RR araliklari medyan RR'nin +-tol'u icinde mi?
+
+    Ektopik vurus once kisa sonra uzun (kompanzatuar) aralik uretir; bir tepeyi tutmak icin
+    HEM onceki HEM sonraki aralik normal olmali. Ilk/son tepenin yalniz tek komsusu vardir.
+    """
+    peaks = np.asarray(peaks)
+    if len(peaks) < 3:
+        return np.zeros(len(peaks), dtype=bool)  # medyan RR anlamli degil -> hepsini at
+    rr = np.diff(peaks)
+    ok_rr = np.abs(rr / np.median(rr) - 1) <= tol  # her aralik normal mi (uzunluk n-1)
+    keep = np.ones(len(peaks), dtype=bool)
+    keep[1:] &= ok_rr   # tepenin SOLundaki aralik (rr[i-1])
+    keep[:-1] &= ok_rr  # tepenin SAGindaki aralik (rr[i])
+    return keep
+
+
+def beat_quality_mask(beats: np.ndarray, corr_min: float = 0.85, amp_k: float = 3.0):
+    """Vurus matrisi (n_beat, n) icin bool maske ve korelasyon dizisi dondurur.
+
+    corr_min : medyan vurusla Pearson korelasyonu bunun altindaysa at.
+    amp_k    : tepe-tepe genligi, medyandan amp_k * (olceklenmis MAD) kadar saparsa at.
+               MAD = medyan mutlak sapma; ortalama/std'den farki, artefaktli vuruslarin kendisi
+               olcuyu bozamaz (robust).
+    """
+    n = len(beats)
+    if n < 3:
+        return np.zeros(n, dtype=bool), np.zeros(n)  # sablon cikarmak icin yeterli vurus yok
+    template = np.median(beats, axis=0)  # kaydin "tipik" vurusu: uc degerlere dayanikli
+    # Pearson korelasyonu: ortalama cikar, normla carp. Sabit (duz) vurus icin payda 0 -> 0 yap.
+    b = beats - beats.mean(axis=1, keepdims=True)
+    t = template - template.mean()
+    denom = np.linalg.norm(b, axis=1) * np.linalg.norm(t)
+    corr = np.divide(b @ t, denom, out=np.zeros(n), where=denom > 0)
+
+    ptp = beats.max(axis=1) - beats.min(axis=1)
+    med = np.median(ptp)
+    mad = 1.4826 * np.median(np.abs(ptp - med))  # 1.4826: normal dagilimda std'ye esitleyen katsayi
+    ok_amp = np.abs(ptp - med) <= amp_k * max(mad, 1e-9 * max(med, 1.0))  # mad=0 koruması
+    return (corr >= corr_min) & ok_amp, corr
+
+
+def extract_clean_beats(
+    x: np.ndarray,
+    peaks: np.ndarray,
+    fs: float,
+    *,
+    pre: float = 0.20,
+    post: float = 0.30,
+    rr_tol: float = 0.30,
+    corr_min: float = 0.85,
+    amp_k: float = 3.0,
+) -> tuple[np.ndarray, dict]:
+    """Ham kayit + R-tepeleri -> temiz vurus matrisi (n_iyi, n) ve ayiklama istatistigi.
+
+    Sira: filtre -> polarite -> RR'ye gore tepe ele -> kes -> sekil/genlige gore vurus ele.
+    Istatistik sozlugu, kayit bazinda "kac vurus neden atildi"yi gormek icindir.
+    """
+    xf, _ = fix_polarity(bandpass(x, fs))  # R dalgasi pozitif olsun, taban kaymasi gitsin
+    keep_rr = rr_mask(peaks, rr_tol)
+    good_peaks = np.asarray(peaks)[keep_rr]
+    beats = segment_beats(xf, good_peaks, fs, pre, post)  # kenara tasanlar burada duser
+    keep_q, _ = beat_quality_mask(beats, corr_min, amp_k)
+    clean = beats[keep_q]
+    stats = dict(n_peaks=len(peaks), n_after_rr=len(good_peaks), n_segmented=len(beats), n_clean=len(clean))
+    return clean, stats
