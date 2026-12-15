@@ -14,7 +14,7 @@ from beatkrypt.preprocess.ecg import (  # noqa: E402
     bandpass, detect_rpeaks, match_peaks, rescale_peaks, resample, segment_beats,
 )
 from beatkrypt.preprocess.beats import (  # noqa: E402
-    beat_quality_mask, extract_clean_beats, normalize_beats, remove_baseline, rr_mask,
+    beat_quality_mask, extract_clean_beats, make_template, make_windows, normalize_beats, remove_baseline, rr_mask,
 )
 
 FS = 250
@@ -189,6 +189,46 @@ class TestNormalize(unittest.TestCase):
         self.assertEqual(len(normalize_beats(np.empty((0, 125)), FS)), 0)
         with self.assertRaises(ValueError):
             normalize_beats(self.beats, FS, "xyz")
+
+
+class TestWindowsTemplate(unittest.TestCase):
+    def setUp(self):
+        self.beats = np.arange(10 * 4, dtype=float).reshape(10, 4)  # 10 vurus, 4 ornek; deger = konum
+
+    def test_n_beats_one_is_identity(self):
+        np.testing.assert_array_equal(make_windows(self.beats, 1), self.beats)
+
+    def test_window_count_and_median(self):
+        w = make_windows(self.beats, 3)                 # 10 vurus -> 3 ortusmeyen grup (9 vurus), 1 atilir
+        self.assertEqual(w.shape, (3, 4))
+        np.testing.assert_array_equal(w[0], np.median(self.beats[0:3], axis=0))
+        np.testing.assert_array_equal(w[2], np.median(self.beats[6:9], axis=0))
+
+    def test_stride_overlap(self):
+        self.assertEqual(len(make_windows(self.beats, 3, stride=1)), 8)  # 10-3+1
+
+    def test_too_few_beats_gives_empty(self):
+        w = make_windows(self.beats[:2], 5)
+        self.assertEqual(w.shape, (0, 4))
+
+    def test_median_suppresses_noise(self):
+        """Gurultulu vuruslarin medyani, tek vurusa gore gercek sekle daha yakin olmali."""
+        x, truth = synth_ecg(seconds=30, noise=0.2)
+        clean, _ = synth_ecg(seconds=30, noise=0.0)
+        b = segment_beats(x, truth, FS)
+        ref = segment_beats(clean, truth, FS).mean(axis=0)
+        err1 = np.abs(make_windows(b, 1) - ref).mean()
+        err5 = np.abs(make_windows(b, 5) - ref).mean()
+        self.assertLess(err5, err1)
+
+    def test_template_and_unit_std(self):
+        t = make_template(self.beats)
+        np.testing.assert_array_equal(t, np.median(self.beats, axis=0))
+        self.assertAlmostEqual(make_template(self.beats, unit_std=True).std(), 1.0)
+
+    def test_empty_template_raises(self):
+        with self.assertRaises(ValueError):
+            make_template(np.empty((0, 4)))
 
 
 if __name__ == "__main__":

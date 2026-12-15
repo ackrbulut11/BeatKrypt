@@ -99,6 +99,45 @@ def normalize_beats(
     return x / np.maximum(scale, 1e-12)  # sifira bolmeyi onle (duz vurus)
 
 
+def _unit_std(x: np.ndarray) -> np.ndarray:
+    """Satir bazinda std'yi 1 yapar (sifira bolme korumali)."""
+    return x / np.maximum(x.std(axis=-1, keepdims=True), 1e-12)
+
+
+def make_windows(beats: np.ndarray, n_beats: int = 1, stride: int | None = None, unit_std: bool = False) -> np.ndarray:
+    """Ardisik `n_beats` vurusun MEDYANINI alip "pencere" orneklerine cevirir. Sekil: (n_pencere, n).
+
+    Neden medyan: tek vurus gurultulu; birkac vurusun medyani rastgele gurultuyu bastirir ve
+    kisiye ozgu sekli one cikarir (config'teki n_beats ablation'i: 1 / 3 / 5). n_beats=1 vurusun kendisidir.
+    stride: pencerelerin kayma adimi. Varsayilan n_beats (ortusmez): ortusen pencereler neredeyse
+              ayni ornekleri uretir ve egitim/test setini yapay sisirir.
+    unit_std: medyan alinca std < 1 olur ("beat" normalizasyonunda); True ise yeniden 1'e cekilir.
+    Not: vuruslar ayiklamadan sonra ardisik olmayabilir (arada elenmis vurus kalmis olabilir);
+    medyan bu durumda da kabul edilebilir cunku hepsi ayni kaydin temiz vuruslaridir.
+    """
+    stride = stride or n_beats
+    n = len(beats)
+    starts = range(0, n - n_beats + 1, stride)  # son eksik grup atilir
+    out = [np.median(beats[s : s + n_beats], axis=0) for s in starts]
+    if not out:
+        return np.empty((0, beats.shape[1] if beats.ndim == 2 else 0))
+    out = np.stack(out)
+    return _unit_std(out) if unit_std else out
+
+
+def make_template(beats: np.ndarray, unit_std: bool = False) -> np.ndarray:
+    """Bir kaydin TEK sablonu = tum temiz vuruslarin medyani. Sekil: (n,).
+
+    Kayit (enrollment) aninda kisinin "referans imzasi" olarak saklanir; dogrulamada probe
+    vuruslari bu sablonla karsilastirilir. Bos girdide hata verir: sessizce sifir sablon
+    uretmek, kimlik dogrulamada sahte eslesmeye yol acar.
+    """
+    if len(beats) == 0:
+        raise ValueError("sablon icin en az 1 temiz vurus gerekli")
+    t = np.median(beats, axis=0)
+    return _unit_std(t) if unit_std else t
+
+
 def extract_clean_beats(
     x: np.ndarray,
     peaks: np.ndarray,
