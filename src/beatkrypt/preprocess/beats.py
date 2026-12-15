@@ -57,6 +57,48 @@ def beat_quality_mask(beats: np.ndarray, corr_min: float = 0.85, amp_k: float = 
     return (corr >= corr_min) & ok_amp, corr
 
 
+def remove_baseline(beats: np.ndarray, fs: float, pre: float = 0.20, window: tuple[float, float] = (0.10, 0.05)) -> np.ndarray:
+    """Her vurusun taban cizgisini sifira ceker.
+
+    Taban cizgisi: R'den `window[0]`..`window[1]` sn ONCE arasindaki ortalama (PR segmenti,
+    P dalgasi ile QRS arasindaki duz bolge = izoelektrik cizgi). Bu bolgeyi cikarinca vurus
+    gun/cihaz kaynakli DC kaymasindan arinir; R dalgasinin kendisi etkilenmez.
+    `pre`, kesitin R'den onceki suresi (segment_beats ile ayni olmali): R, indeks round(pre*fs)'tedir.
+    """
+    r = int(round(pre * fs))                      # R tepesinin kesit icindeki indeksi
+    a, b = r - int(round(window[0] * fs)), r - int(round(window[1] * fs))
+    b = max(b, a + 1)                             # dusuk fs'te pencere bos kalmasin (en az 1 ornek)
+    base = beats[:, a:b].mean(axis=1, keepdims=True)
+    return beats - base
+
+
+def normalize_beats(
+    beats: np.ndarray,
+    fs: float,
+    method: str = "beat",
+    pre: float = 0.20,
+    window: tuple[float, float] = (0.10, 0.05),
+) -> np.ndarray:
+    """Taban cizgisini cikarir, sonra genligi olcekler. Iki yontem (Adim 1.3'te karsilastirilir):
+
+    "beat"   : her vurus kendi std'sine bolunur (z-score). Genlik bilgisini tamamen siler; model
+               yalniz SEKLE bakar. Avantaj: farkli gun/cihazdaki kazanc farki etkisiz.
+    "record" : tum vuruslar kaydin tek bir olcegine (vurus std'lerinin medyani) bolunur.
+               Vurusler arasi goreli genlik korunur; yine de kayitlar arasi kazanc farki silinir.
+    """
+    if len(beats) == 0:
+        return beats.copy()
+    x = remove_baseline(beats, fs, pre, window)
+    std = x.std(axis=1, keepdims=True)  # vurus basina olcek
+    if method == "beat":
+        scale = std
+    elif method == "record":
+        scale = np.median(std)  # kayit basina tek sayi (tum vuruslar icin ayni)
+    else:
+        raise ValueError(f"bilinmeyen yontem: {method!r} ('beat' veya 'record')")
+    return x / np.maximum(scale, 1e-12)  # sifira bolmeyi onle (duz vurus)
+
+
 def extract_clean_beats(
     x: np.ndarray,
     peaks: np.ndarray,

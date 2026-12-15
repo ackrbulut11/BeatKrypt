@@ -13,7 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from beatkrypt.preprocess.ecg import (  # noqa: E402
     bandpass, detect_rpeaks, match_peaks, rescale_peaks, resample, segment_beats,
 )
-from beatkrypt.preprocess.beats import beat_quality_mask, extract_clean_beats, rr_mask  # noqa: E402
+from beatkrypt.preprocess.beats import (  # noqa: E402
+    beat_quality_mask, extract_clean_beats, normalize_beats, remove_baseline, rr_mask,
+)
 
 FS = 250
 
@@ -138,6 +140,55 @@ class TestBeatRejection(unittest.TestCase):
         keep, corr = beat_quality_mask(beats)
         self.assertFalse(keep.any())
         self.assertTrue(np.isfinite(corr).all())
+
+
+class TestNormalize(unittest.TestCase):
+    def setUp(self):
+        x, truth = synth_ecg(seconds=20)
+        self.beats = segment_beats(x, truth, FS)  # 250 Hz, pre=0.2 sn -> R indeksi 50
+
+    def test_baseline_zero_in_pr_window(self):
+        """Taban cizgisi cikarildiktan sonra PR penceresinin ortalamasi ~0 olmali."""
+        out = remove_baseline(self.beats + 7.0, FS)  # her vurusa +7 DC kaymasi ekle
+        a, b = 50 - int(round(0.10 * FS)), 50 - int(round(0.05 * FS))
+        np.testing.assert_allclose(out[:, a:b].mean(axis=1), 0, atol=1e-9)
+
+    def test_dc_offset_invariant(self):
+        """DC kaymasi normalizasyondan sonra sonucu degistirmemeli."""
+        for m in ("beat", "record"):
+            np.testing.assert_allclose(
+                normalize_beats(self.beats, FS, m), normalize_beats(self.beats + 3.0, FS, m), atol=1e-9)
+
+    def test_gain_invariant(self):
+        """Kazanc (genlik carpani) farki normalizasyondan sonra silinmeli: farkli cihaz/gun etkisi."""
+        for m in ("beat", "record"):
+            np.testing.assert_allclose(
+                normalize_beats(self.beats, FS, m), normalize_beats(self.beats * 2.5, FS, m), atol=1e-9)
+
+    def test_beat_method_unit_std(self):
+        """'beat' yonteminde her vurusun std'si 1 olmali."""
+        out = normalize_beats(self.beats, FS, "beat")
+        np.testing.assert_allclose(out.std(axis=1), 1.0, atol=1e-9)
+
+    def test_record_keeps_relative_amplitude(self):
+        """'record' vurular arasi goreli genligi oldugu gibi birakir ('beat' hepsini 1'e esitler).
+
+        Sentetik vuruslar birebir ayni olmadigi icin oran tam 2 cikmaz; bunun yerine normalizasyonun
+        oranı DEGISTIRMEDIGINI (taban cizgisi cikarilmis ham oranla ayni) dogruluyoruz.
+        """
+        b = self.beats.copy()
+        b[0] *= 2.0
+        raw = remove_baseline(b, FS)
+        rec = normalize_beats(b, FS, "record")
+        self.assertAlmostEqual(rec[0].std() / rec[1].std(), raw[0].std() / raw[1].std(), places=9)
+        self.assertGreater(rec[0].std() / rec[1].std(), 1.5)  # oran gercekten korunuyor (1'e inmedi)
+
+    def test_flat_and_empty_inputs(self):
+        """Duz vurus NaN/inf uretmemeli; bos matris hata vermemeli; bilinmeyen yontem hata vermeli."""
+        self.assertTrue(np.isfinite(normalize_beats(np.ones((4, 125)), FS)).all())
+        self.assertEqual(len(normalize_beats(np.empty((0, 125)), FS)), 0)
+        with self.assertRaises(ValueError):
+            normalize_beats(self.beats, FS, "xyz")
 
 
 if __name__ == "__main__":
